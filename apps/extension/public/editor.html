@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BugSnap — Annotate &amp; Report</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b0d11;
+        --panel: #11141a;
+        --surface: #171b23;
+        --surface-hover: #1e232e;
+        --border: #252b36;
+        --border-strong: #353d4d;
+        --text: #e6e8ee;
+        --muted: #8f96a3;
+        --accent: #6366f1;
+        --accent-hover: #5558e6;
+        --danger: #ef4444;
+        --warn: #f59e0b;
+        --ok: #22c55e;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--bg);
+        color: var(--text);
+        font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        font-size: 13px;
+        line-height: 1.4;
+      }
+
+      .app {
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        overflow: hidden;
+      }
+
+      .toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 10px 16px;
+        background: var(--panel);
+        border-bottom: 1px solid var(--border);
+        flex-shrink: 0;
+        flex-wrap: wrap;
+      }
+
+      .toolbar-group {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      .brand {
+        font-size: 14px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+        margin-right: 8px;
+      }
+
+      .brand-sub {
+        color: var(--muted);
+        font-weight: 400;
+        font-size: 12px;
+        margin-left: 6px;
+      }
+
+      .divider {
+        width: 1px;
+        height: 20px;
+        background: var(--border);
+        margin: 0 4px;
+      }
+
+      button,
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        padding: 6px 10px;
+        border-radius: 6px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text);
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background 120ms ease, border-color 120ms ease;
+      }
+
+      button:hover:not(:disabled) {
+        background: var(--surface-hover);
+        border-color: var(--border-strong);
+      }
+
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      button.active {
+        background: rgba(99, 102, 241, 0.16);
+        border-color: var(--accent);
+        color: #c7d2fe;
+      }
+
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #ffffff;
+      }
+
+      button.primary:hover:not(:disabled) {
+        background: var(--accent-hover);
+        border-color: var(--accent-hover);
+      }
+
+      button.danger:hover:not(:disabled) {
+        border-color: #7f1d1d;
+        color: #fca5a5;
+      }
+
+      .swatch {
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        border-radius: 999px;
+        border: 2px solid transparent;
+        outline: 1px solid var(--border-strong);
+      }
+
+      .swatch.active {
+        border-color: #ffffff;
+        outline-color: var(--accent);
+      }
+
+      .workspace {
+        flex: 1;
+        display: grid;
+        grid-template-columns: 1fr 340px;
+        min-height: 0;
+      }
+
+      .canvas-pane {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        overflow: auto;
+        background:
+          radial-gradient(circle at 1px 1px, #1c212b 1px, transparent 0) 0 0 / 20px 20px,
+          var(--bg);
+      }
+
+      .canvas-wrap {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        max-width: 100%;
+        max-height: 100%;
+      }
+
+      #editor-canvas {
+        display: block;
+        max-width: 100%;
+        max-height: calc(100vh - 104px);
+        width: auto;
+        height: auto;
+        border: 1px solid var(--border-strong);
+        border-radius: 6px;
+        background: #09090b;
+        cursor: crosshair;
+        touch-action: none;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      }
+
+      .empty-state {
+        max-width: 380px;
+        text-align: center;
+        padding: 28px 24px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+      }
+
+      .empty-state h2 {
+        margin: 0 0 8px;
+        font-size: 15px;
+        font-weight: 600;
+      }
+
+      .empty-state p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      .sidebar {
+        background: var(--panel);
+        border-left: 1px solid var(--border);
+        padding: 14px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        min-height: 0;
+      }
+
+      .section {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .label {
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--muted);
+      }
+
+      input[type="text"],
+      textarea {
+        width: 100%;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        color: var(--text);
+        font-family: inherit;
+        font-size: 12px;
+        padding: 8px 10px;
+        outline: none;
+      }
+
+      input[type="text"]:focus,
+      textarea:focus {
+        border-color: var(--accent);
+      }
+
+      textarea {
+        resize: vertical;
+        min-height: 76px;
+      }
+
+      .meta-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 8px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11px;
+        color: var(--muted);
+      }
+
+      .meta-row {
+        word-break: break-all;
+      }
+
+      .meta-key {
+        color: var(--text);
+      }
+
+      .tabs {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+      }
+
+      .tab-btn {
+        font-size: 11px;
+        padding: 5px 8px;
+      }
+
+      .log-list {
+        max-height: 220px;
+        overflow-y: auto;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 6px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .log-item {
+        margin: 0;
+        padding: 6px;
+        border-radius: 4px;
+        background: #0d1016;
+        border: 1px solid #202530;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11px;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+
+      .log-item.error {
+        border-left: 2px solid var(--danger);
+      }
+
+      .log-item.warn {
+        border-left: 2px solid var(--warn);
+      }
+
+      .log-item.network {
+        border-left: 2px solid var(--accent);
+      }
+
+      .log-empty {
+        color: var(--muted);
+        font-size: 11px;
+        text-align: center;
+        padding: 10px 6px;
+      }
+
+      .export-actions {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        margin-top: auto;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
+      }
+
+      .export-row {
+        display: flex;
+        gap: 8px;
+      }
+
+      .export-row button {
+        flex: 1;
+      }
+
+      .hidden {
+        display: none !important;
+      }
+
+      @media (max-width: 960px) {
+        .workspace {
+          grid-template-columns: 1fr;
+          grid-template-rows: minmax(280px, 1fr) auto;
+          overflow-y: auto;
+        }
+
+        .sidebar {
+          border-left: none;
+          border-top: 1px solid var(--border);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <header class="toolbar">
+        <div class="toolbar-group">
+          <div class="brand">BugSnap<span class="brand-sub">Editor</span></div>
+          <div class="divider"></div>
+          <button type="button" class="tool-btn active" data-tool="box">Box</button>
+          <button type="button" class="tool-btn" data-tool="arrow">Arrow</button>
+          <button type="button" class="tool-btn" data-tool="pen">Pen</button>
+          <button type="button" class="tool-btn" data-tool="redact">Redact</button>
+          <div class="divider"></div>
+          <button type="button" class="swatch active" data-color="#ef4444" style="background: #ef4444" title="Red" aria-label="Red"></button>
+          <button type="button" class="swatch" data-color="#f59e0b" style="background: #f59e0b" title="Amber" aria-label="Amber"></button>
+          <button type="button" class="swatch" data-color="#3b82f6" style="background: #3b82f6" title="Blue" aria-label="Blue"></button>
+          <button type="button" class="swatch" data-color="#22c55e" style="background: #22c55e" title="Green" aria-label="Green"></button>
+          <div class="divider"></div>
+          <button type="button" class="width-btn" data-width="2">Thin</button>
+          <button type="button" class="width-btn active" data-width="4">Medium</button>
+          <button type="button" class="width-btn" data-width="7">Thick</button>
+        </div>
+
+        <div class="toolbar-group">
+          <button type="button" id="undo-btn">Undo</button>
+          <button type="button" id="clear-marks-btn">Clear Marks</button>
+          <button type="button" id="discard-btn" class="danger">Discard Draft</button>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <section class="canvas-pane">
+          <div id="canvas-wrap" class="canvas-wrap hidden">
+            <canvas id="editor-canvas"></canvas>
+          </div>
+          <div id="empty-state" class="empty-state">
+            <h2>No Pending Capture Draft</h2>
+            <p>
+              Open the BugSnap extension popup on any tab, click
+              <strong>Capture Screenshot</strong>, and then choose
+              <strong>Annotate &amp; Report</strong> to start annotating.
+            </p>
+          </div>
+        </section>
+
+        <aside class="sidebar">
+          <div class="section">
+            <label class="label" for="bug-title">Title</label>
+            <input id="bug-title" type="text" maxlength="200" placeholder="Short summary of the issue" />
+          </div>
+
+          <div class="section">
+            <label class="label" for="bug-description">Description / Notes</label>
+            <textarea id="bug-description" maxlength="4000" placeholder="Steps to reproduce, expected vs actual behavior..."></textarea>
+          </div>
+
+          <div class="section">
+            <div class="label">Captured Metadata</div>
+            <div class="meta-card">
+              <div class="meta-row"><span class="meta-key">URL:</span> <span id="meta-url">—</span></div>
+              <div class="meta-row"><span class="meta-key">Viewport:</span> <span id="meta-viewport">—</span></div>
+              <div class="meta-row"><span class="meta-key">Language:</span> <span id="meta-language">—</span></div>
+              <div class="meta-row"><span class="meta-key">Captured:</span> <span id="meta-timestamp">—</span></div>
+            </div>
+          </div>
+
+          <div class="section">
+            <div class="label">Log Inspector</div>
+            <div class="tabs">
+              <button type="button" id="tab-console" class="tab-btn active">Console (0)</button>
+              <button type="button" id="tab-network" class="tab-btn">Network (0)</button>
+            </div>
+            <div id="log-list" class="log-list">
+              <div class="log-empty">No logs captured.</div>
+            </div>
+          </div>
+
+          <div class="export-actions">
+            <div class="export-row">
+              <button type="button" id="export-webp-btn" class="primary">Download WebP</button>
+              <button type="button" id="export-png-btn">Download PNG</button>
+            </div>
+            <button type="button" disabled title="Coming in Phase 3">Submit to Dashboard (Phase 3)</button>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <script src="editor.js"></script>
+  </body>
+</html>

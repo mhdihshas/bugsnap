@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BugSnap</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0f1115;
+        --surface: #161920;
+        --border: #262b36;
+        --text: #e6e8ee;
+        --muted: #8f96a3;
+        --accent: #6366f1;
+        --danger: #ef4444;
+        --warn: #f59e0b;
+        --ok: #22c55e;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        width: 380px;
+        background: var(--bg);
+        color: var(--text);
+        font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        font-size: 12px;
+        line-height: 1.4;
+      }
+
+      .container {
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 1px solid var(--border);
+        padding-bottom: 8px;
+      }
+
+      .brand {
+        font-size: 14px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 2px 8px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .badge-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 999px;
+        background: var(--ok);
+      }
+
+      .counts {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+
+      .count-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 8px 10px;
+      }
+
+      .count-label {
+        color: var(--muted);
+        font-size: 11px;
+      }
+
+      .count-value {
+        font-size: 18px;
+        font-weight: 600;
+        margin-top: 2px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .actions {
+        display: flex;
+        gap: 8px;
+      }
+
+      button {
+        flex: 1;
+        padding: 6px 10px;
+        border-radius: 6px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text);
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+
+      button:hover {
+        border-color: #3a4152;
+        background: #1d212b;
+      }
+
+      button.danger:hover {
+        border-color: #7f1d1d;
+        color: #fca5a5;
+      }
+
+      button.primary,
+      a.btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: 1;
+        padding: 6px 10px;
+        border-radius: 6px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text);
+        font-size: 12px;
+        font-weight: 500;
+        text-decoration: none;
+        cursor: pointer;
+      }
+
+      button.primary {
+        width: 100%;
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #ffffff;
+      }
+
+      button.primary:hover {
+        background: #5558e6;
+        border-color: #5558e6;
+      }
+
+      a.btn:hover {
+        border-color: #3a4152;
+        background: #1d212b;
+      }
+
+      .hidden {
+        display: none !important;
+      }
+
+      .error-banner {
+        background: rgba(239, 68, 68, 0.12);
+        border: 1px solid rgba(239, 68, 68, 0.35);
+        color: #fca5a5;
+        border-radius: 6px;
+        padding: 6px 8px;
+        font-size: 11px;
+        word-break: break-word;
+      }
+
+      .preview-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .preview-image {
+        width: 100%;
+        max-height: 160px;
+        object-fit: contain;
+        border-radius: 4px;
+        border: 1px solid var(--border);
+        background: #0b0d11;
+      }
+
+      .preview-meta {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11px;
+        color: var(--muted);
+        white-space: pre-wrap;
+        word-break: break-all;
+      }
+
+      .preview-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .section-title {
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--muted);
+        margin-bottom: 4px;
+      }
+
+      .log-list {
+        max-height: 220px;
+        overflow-y: auto;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 6px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .log-item {
+        margin: 0;
+        padding: 6px;
+        border-radius: 4px;
+        background: #11141a;
+        border: 1px solid #202530;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11px;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+
+      .log-item.error {
+        border-left: 2px solid var(--danger);
+      }
+
+      .log-item.warn {
+        border-left: 2px solid var(--warn);
+      }
+
+      .log-item.network {
+        border-left: 2px solid var(--accent);
+      }
+
+      .empty {
+        color: var(--muted);
+        padding: 8px;
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <header class="header">
+        <div class="brand">BugSnap</div>
+        <div class="badge" id="status-badge">
+          <span class="badge-dot"></span>
+          <span id="status-text">Active</span>
+        </div>
+      </header>
+
+      <section class="counts">
+        <div class="count-card">
+          <div class="count-label">Console logs</div>
+          <div class="count-value" id="console-count">0</div>
+        </div>
+        <div class="count-card">
+          <div class="count-label">Network errors</div>
+          <div class="count-value" id="network-count">0</div>
+        </div>
+      </section>
+
+      <section class="actions">
+        <button id="capture-btn" class="primary" type="button">Capture Screenshot</button>
+      </section>
+
+      <div id="error-banner" class="error-banner hidden" role="alert"></div>
+
+      <section id="preview-section" class="preview-card hidden">
+        <div class="section-title">Screenshot Preview</div>
+        <img id="preview-img" class="preview-image" alt="Captured tab screenshot" />
+        <div id="preview-url" class="preview-meta"></div>
+        <div id="preview-meta" class="preview-meta"></div>
+        <div class="preview-actions">
+          <button id="annotate-btn" type="button">Annotate &amp; Report</button>
+          <a id="download-btn" class="btn" download="bugsnap-capture.png" href="#">Download PNG</a>
+          <button id="clear-preview-btn" type="button">Clear Preview</button>
+        </div>
+      </section>
+
+      <section class="actions">
+        <button id="refresh-btn" type="button">Refresh</button>
+        <button id="clear-btn" class="danger" type="button">Clear Tab Logs</button>
+      </section>
+
+      <section>
+        <div class="section-title">Recent Captured Logs</div>
+        <div class="log-list" id="log-list">
+          <div class="empty">No logs captured for this tab yet.</div>
+        </div>
+      </section>
+    </div>
+
+    <script src="popup.js"></script>
+  </body>
+</html>
