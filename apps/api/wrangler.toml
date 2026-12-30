@@ -1,0 +1,10 @@
+name = "bugsnap-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+ALLOWED_ORIGINS = "http://localhost:3000"
+
+[[r2_buckets]]
+binding = "SCREENSHOTS"
+bucket_name = "bugsnap-screenshots"

@@ -235,6 +235,7 @@
       }
 
       input[type="text"],
+      input[type="password"],
       textarea {
         width: 100%;
         background: var(--surface);
@@ -248,8 +249,244 @@
       }
 
       input[type="text"]:focus,
+      input[type="password"]:focus,
       textarea:focus {
         border-color: var(--accent);
+      }
+
+      .settings-details {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        overflow: hidden;
+      }
+
+      .settings-summary {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 8px 10px;
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--muted);
+        cursor: pointer;
+        user-select: none;
+        list-style: none;
+      }
+
+      .settings-summary::-webkit-details-marker {
+        display: none;
+      }
+
+      .settings-summary::after {
+        content: "▸";
+        font-size: 10px;
+        transition: transform 120ms ease;
+      }
+
+      .settings-details[open] .settings-summary::after {
+        transform: rotate(90deg);
+      }
+
+      .settings-body {
+        padding: 0 10px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        border-top: 1px solid var(--border);
+        padding-top: 10px;
+      }
+
+      .field-label {
+        font-size: 11px;
+        color: var(--muted);
+        margin-bottom: 3px;
+        display: block;
+      }
+
+      .input-row {
+        display: flex;
+        gap: 6px;
+      }
+
+      .input-row input {
+        flex: 1;
+        min-width: 0;
+      }
+
+      .toggle-btn {
+        flex-shrink: 0;
+        padding: 0 8px;
+        font-size: 11px;
+      }
+
+      .settings-actions {
+        display: flex;
+        gap: 6px;
+      }
+
+      .settings-actions button {
+        flex: 1;
+        font-size: 11px;
+        padding: 5px 8px;
+      }
+
+      .status-line {
+        font-size: 11px;
+        color: var(--muted);
+        word-break: break-word;
+      }
+
+      .status-line.ok {
+        color: #4ade80;
+      }
+
+      .status-line.warn {
+        color: #fbbf24;
+      }
+
+      .status-line.error {
+        color: #f87171;
+      }
+
+      .checkbox-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+        color: var(--text);
+        cursor: pointer;
+        user-select: none;
+      }
+
+      .checkbox-row input[type="checkbox"] {
+        accent-color: var(--accent);
+        width: 14px;
+        height: 14px;
+        margin: 0;
+        cursor: pointer;
+      }
+
+      .result-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .result-banner {
+        font-size: 11px;
+        padding: 6px 8px;
+        border-radius: 4px;
+        border: 1px solid var(--border);
+        background: #0d1016;
+        color: var(--text);
+        word-break: break-word;
+      }
+
+      .result-banner.ok {
+        border-color: rgba(34, 197, 94, 0.35);
+        background: rgba(34, 197, 94, 0.1);
+        color: #86efac;
+      }
+
+      .result-banner.warn {
+        border-color: rgba(245, 158, 11, 0.35);
+        background: rgba(245, 158, 11, 0.1);
+        color: #fcd34d;
+      }
+
+      .result-banner.error {
+        border-color: rgba(239, 68, 68, 0.35);
+        background: rgba(239, 68, 68, 0.12);
+        color: #fca5a5;
+      }
+
+      .bug-id-row {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11px;
+        color: var(--muted);
+        word-break: break-all;
+      }
+
+      .ai-report {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        border-top: 1px solid var(--border);
+        padding-top: 8px;
+        font-size: 12px;
+      }
+
+      .badge-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .report-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 7px;
+        border-radius: 999px;
+        font-size: 10px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        border: 1px solid var(--border-strong);
+        background: #0d1016;
+        color: var(--text);
+      }
+
+      .report-badge.severity-critical,
+      .report-badge.severity-high {
+        border-color: rgba(239, 68, 68, 0.45);
+        color: #fca5a5;
+        background: rgba(239, 68, 68, 0.12);
+      }
+
+      .report-badge.severity-medium {
+        border-color: rgba(245, 158, 11, 0.45);
+        color: #fcd34d;
+        background: rgba(245, 158, 11, 0.12);
+      }
+
+      .report-badge.severity-low {
+        border-color: rgba(34, 197, 94, 0.45);
+        color: #86efac;
+        background: rgba(34, 197, 94, 0.12);
+      }
+
+      .report-block-label {
+        font-size: 10px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--muted);
+        margin-bottom: 2px;
+      }
+
+      .report-text {
+        margin: 0;
+        font-size: 12px;
+        color: var(--text);
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+
+      .report-steps {
+        margin: 0;
+        padding-left: 18px;
+        font-size: 11px;
+        color: var(--text);
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
       }
 
       textarea {
@@ -443,12 +680,77 @@
             </div>
           </div>
 
+          <details id="api-settings" class="settings-details">
+            <summary class="settings-summary">API Settings</summary>
+            <div class="settings-body">
+              <div>
+                <label class="field-label" for="api-base-url">API Base URL</label>
+                <input
+                  id="api-base-url"
+                  type="text"
+                  value="http://127.0.0.1:8787"
+                  placeholder="http://127.0.0.1:8787"
+                  autocomplete="off"
+                />
+              </div>
+              <div>
+                <label class="field-label" for="api-key-input">Project API Key</label>
+                <div class="input-row">
+                  <input
+                    id="api-key-input"
+                    type="password"
+                    placeholder="bs_live_..."
+                    autocomplete="off"
+                  />
+                  <button type="button" id="toggle-key-btn" class="toggle-btn">Show</button>
+                </div>
+              </div>
+              <div class="settings-actions">
+                <button type="button" id="save-settings-btn">Save Settings</button>
+                <button type="button" id="test-connection-btn">Test Connection</button>
+              </div>
+              <div id="settings-status" class="status-line">Not configured</div>
+            </div>
+          </details>
+
+          <div id="submission-card" class="result-card hidden">
+            <div class="label">Submission Status &amp; AI Report</div>
+            <div id="submission-banner" class="result-banner"></div>
+            <div id="saved-bug-id" class="bug-id-row hidden"></div>
+            <div id="ai-report" class="ai-report hidden">
+              <div class="badge-row">
+                <span id="ai-severity-badge" class="report-badge"></span>
+                <span id="ai-layer-badge" class="report-badge"></span>
+              </div>
+              <div>
+                <div class="report-block-label">Summary</div>
+                <p id="ai-summary" class="report-text"></p>
+              </div>
+              <div>
+                <div class="report-block-label">Reproduction Steps</div>
+                <ol id="ai-repro-steps" class="report-steps"></ol>
+              </div>
+              <div>
+                <div class="report-block-label">Expected Result</div>
+                <p id="ai-expected" class="report-text"></p>
+              </div>
+              <div>
+                <div class="report-block-label">Actual Result</div>
+                <p id="ai-actual" class="report-text"></p>
+              </div>
+            </div>
+          </div>
+
           <div class="export-actions">
+            <label class="checkbox-row" for="run-ai-checkbox">
+              <input id="run-ai-checkbox" type="checkbox" checked />
+              <span>Run Gemini AI analysis after submit</span>
+            </label>
+            <button type="button" id="submit-btn" class="primary">Submit to Dashboard</button>
             <div class="export-row">
-              <button type="button" id="export-webp-btn" class="primary">Download WebP</button>
+              <button type="button" id="export-webp-btn">Download WebP</button>
               <button type="button" id="export-png-btn">Download PNG</button>
             </div>
-            <button type="button" disabled title="Coming in Phase 3">Submit to Dashboard (Phase 3)</button>
           </div>
         </aside>
       </main>

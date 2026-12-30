@@ -43,14 +43,58 @@ interface PenAnnotation {
 type Annotation = ShapeAnnotation | PenAnnotation;
 
 const PNG_DATA_URL_PREFIX = "data:image/png;base64,";
+const WEBP_DATA_URL_PREFIX = "data:image/webp;base64,";
 const PENDING_CAPTURE_KEY = "pending_capture";
+const SETTINGS_STORAGE_KEY = "bugsnap_settings";
+const DEFAULT_API_BASE_URL = "http://127.0.0.1:8787";
 const REDACT_FILL_COLOR = "#09090b";
 const MAX_EXPORT_WIDTH = 1920;
+const MAX_SUBMIT_IMAGE_BYTES = 2.8 * 1024 * 1024;
+const MAX_SCREENSHOT_DATA_URL_LEN = 5_000_000;
+
+interface BugSnapSettings {
+  apiBaseUrl: string;
+  apiKey: string;
+}
+
+interface AiAnalysis {
+  ai_summary: string;
+  repro_steps: string[];
+  expected_result: string;
+  actual_result: string;
+  suspected_layer: "ui" | "api" | "network" | "auth" | "other";
+  severity: "low" | "medium" | "high" | "critical";
+}
+
+interface ApiErrorResponse {
+  ok?: false;
+  error?: string;
+}
+
+interface ListBugsResponse extends Omit<ApiErrorResponse, "ok"> {
+  ok?: boolean;
+  total?: number;
+}
+
+interface CreateBugResponse extends Omit<ApiErrorResponse, "ok"> {
+  ok?: boolean;
+  bug?: {
+    id?: string;
+  };
+}
+
+interface AnalyzeBugResponse extends Omit<ApiErrorResponse, "ok"> {
+  ok?: boolean;
+  analysis?: AiAnalysis;
+}
 
 const canvas = document.getElementById("editor-canvas") as HTMLCanvasElement;
 const ctx = canvas.getContext("2d");
 const canvasWrapEl = document.getElementById("canvas-wrap") as HTMLElement;
 const emptyStateEl = document.getElementById("empty-state") as HTMLElement;
+
+const titleInputEl = document.getElementById("bug-title") as HTMLInputElement;
+const descriptionInputEl = document.getElementById("bug-description") as HTMLTextAreaElement;
 
 const metaUrlEl = document.getElementById("meta-url") as HTMLElement;
 const metaViewportEl = document.getElementById("meta-viewport") as HTMLElement;
@@ -60,6 +104,28 @@ const metaTimestampEl = document.getElementById("meta-timestamp") as HTMLElement
 const tabConsoleBtn = document.getElementById("tab-console") as HTMLButtonElement;
 const tabNetworkBtn = document.getElementById("tab-network") as HTMLButtonElement;
 const logListEl = document.getElementById("log-list") as HTMLElement;
+
+const apiSettingsDetailsEl = document.getElementById("api-settings") as HTMLDetailsElement;
+const apiBaseUrlInputEl = document.getElementById("api-base-url") as HTMLInputElement;
+const apiKeyInputEl = document.getElementById("api-key-input") as HTMLInputElement;
+const toggleKeyBtn = document.getElementById("toggle-key-btn") as HTMLButtonElement;
+const saveSettingsBtn = document.getElementById("save-settings-btn") as HTMLButtonElement;
+const testConnectionBtn = document.getElementById("test-connection-btn") as HTMLButtonElement;
+const settingsStatusEl = document.getElementById("settings-status") as HTMLElement;
+
+const submissionCardEl = document.getElementById("submission-card") as HTMLElement;
+const submissionBannerEl = document.getElementById("submission-banner") as HTMLElement;
+const savedBugIdEl = document.getElementById("saved-bug-id") as HTMLElement;
+const aiReportEl = document.getElementById("ai-report") as HTMLElement;
+const aiSeverityBadgeEl = document.getElementById("ai-severity-badge") as HTMLElement;
+const aiLayerBadgeEl = document.getElementById("ai-layer-badge") as HTMLElement;
+const aiSummaryEl = document.getElementById("ai-summary") as HTMLElement;
+const aiReproStepsEl = document.getElementById("ai-repro-steps") as HTMLOListElement;
+const aiExpectedEl = document.getElementById("ai-expected") as HTMLElement;
+const aiActualEl = document.getElementById("ai-actual") as HTMLElement;
+
+const runAiCheckboxEl = document.getElementById("run-ai-checkbox") as HTMLInputElement;
+const submitBtn = document.getElementById("submit-btn") as HTMLButtonElement;
 
 const undoBtn = document.getElementById("undo-btn") as HTMLButtonElement;
 const clearMarksBtn = document.getElementById("clear-marks-btn") as HTMLButtonElement;
@@ -77,9 +143,12 @@ let activeLineWidth = 4;
 let activeLogTab: "console" | "network" = "console";
 
 let baseImage: HTMLImageElement | null = null;
+let currentDraft: PendingCapture | null = null;
 let annotations: Annotation[] = [];
 let activeAnnotation: Annotation | null = null;
 let activePointerId: number | null = null;
+let isSubmitting = false;
+let lastSavedBugId: string | null = null;
 
 let consoleLogs: ConsoleLogEntry[] = [];
 let networkLogs: NetworkLogEntry[] = [];
@@ -90,8 +159,189 @@ function formatTime(iso: string): string {
   return date.toLocaleString();
 }
 
+function normalizeApiBaseUrl(raw: string): string | null {
+  const trimmed = raw.trim().replace(/\/+$/, "");
+  if (!trimmed) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol === "https:") {
+    return trimmed;
+  }
+  if (
+    parsed.protocol === "http:" &&
+    (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
+  ) {
+    return trimmed;
+  }
+  return null;
+}
+
+function estimateBase64Bytes(dataUrl: string): number {
+  const commaIndex = dataUrl.indexOf(",");
+  if (commaIndex === -1) return Number.POSITIVE_INFINITY;
+  const base64 = dataUrl.slice(commaIndex + 1);
+  return Math.floor((base64.length * 3) / 4);
+}
+
+function setSettingsStatus(
+  message: string,
+  tone: "neutral" | "ok" | "warn" | "error" = "neutral"
+): void {
+  settingsStatusEl.textContent = message;
+  settingsStatusEl.className = "status-line";
+  if (tone !== "neutral") {
+    settingsStatusEl.classList.add(tone);
+  }
+}
+
+function setSubmissionBanner(
+  message: string,
+  tone: "neutral" | "ok" | "warn" | "error" = "neutral"
+): void {
+  submissionCardEl.classList.remove("hidden");
+  submissionBannerEl.textContent = message;
+  submissionBannerEl.className = "result-banner";
+  if (tone !== "neutral") {
+    submissionBannerEl.classList.add(tone);
+  }
+}
+
+function showSavedBugId(bugId: string): void {
+  lastSavedBugId = bugId;
+  savedBugIdEl.textContent = `Bug ID: ${bugId}`;
+  savedBugIdEl.classList.remove("hidden");
+}
+
+function clearAiReport(): void {
+  aiReportEl.classList.add("hidden");
+  aiSeverityBadgeEl.textContent = "";
+  aiSeverityBadgeEl.className = "report-badge";
+  aiLayerBadgeEl.textContent = "";
+  aiSummaryEl.textContent = "";
+  aiReproStepsEl.textContent = "";
+  aiExpectedEl.textContent = "";
+  aiActualEl.textContent = "";
+}
+
+function renderAiReport(analysis: AiAnalysis): void {
+  aiSeverityBadgeEl.textContent = `Severity: ${analysis.severity}`;
+  aiSeverityBadgeEl.className = `report-badge severity-${analysis.severity}`;
+  aiLayerBadgeEl.textContent = `Layer: ${analysis.suspected_layer}`;
+  aiSummaryEl.textContent = analysis.ai_summary;
+
+  aiReproStepsEl.textContent = "";
+  for (const step of analysis.repro_steps) {
+    const li = document.createElement("li");
+    li.textContent = step;
+    aiReproStepsEl.appendChild(li);
+  }
+
+  aiExpectedEl.textContent = analysis.expected_result;
+  aiActualEl.textContent = analysis.actual_result;
+  aiReportEl.classList.remove("hidden");
+}
+
+function resetSubmissionCard(): void {
+  lastSavedBugId = null;
+  submissionCardEl.classList.add("hidden");
+  submissionBannerEl.textContent = "";
+  submissionBannerEl.className = "result-banner";
+  savedBugIdEl.textContent = "";
+  savedBugIdEl.classList.add("hidden");
+  clearAiReport();
+}
+
+function sanitizeHttpUrlForPayload(rawUrl: string | undefined): string | null {
+  if (!rawUrl) return null;
+  const redacted = redactUrl(rawUrl).slice(0, 2048);
+  try {
+    const parsed = new URL(redacted);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return redacted;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function buildConsoleLogsPayload(): ConsoleLogEntry[] {
+  return consoleLogs.slice(-50).map((entry) => {
+    const level: ConsoleLogEntry["level"] =
+      entry.level === "error" ||
+      entry.level === "warn" ||
+      entry.level === "log" ||
+      entry.level === "info"
+        ? entry.level
+        : "error";
+    const result: ConsoleLogEntry = {
+      level,
+      message: String(entry.message ?? "").slice(0, 2000),
+      timestamp: String(entry.timestamp || new Date().toISOString()).slice(0, 64),
+    };
+    if (typeof entry.stack === "string" && entry.stack.length > 0) {
+      result.stack = entry.stack.slice(0, 4000);
+    }
+    return result;
+  });
+}
+
+function buildNetworkLogsPayload(): NetworkLogEntry[] {
+  return networkLogs.slice(-50).map((entry) => {
+    const status =
+      typeof entry.status === "number" && Number.isFinite(entry.status)
+        ? Math.min(599, Math.max(0, Math.trunc(entry.status)))
+        : 0;
+    const result: NetworkLogEntry = {
+      url: redactUrl(String(entry.url ?? "")).slice(0, 2048),
+      method: String(entry.method || "GET").slice(0, 16),
+      status,
+      timestamp: String(entry.timestamp || new Date().toISOString()).slice(0, 64),
+    };
+    if (
+      typeof entry.durationMs === "number" &&
+      Number.isFinite(entry.durationMs) &&
+      entry.durationMs >= 0
+    ) {
+      result.durationMs = entry.durationMs;
+    }
+    if (typeof entry.errorText === "string" && entry.errorText.length > 0) {
+      result.errorText = entry.errorText.slice(0, 1000);
+    }
+    return result;
+  });
+}
+
+function buildDeviceInfoPayload(info: DeviceInfo | undefined): DeviceInfo {
+  const result: DeviceInfo = {};
+  if (typeof info?.userAgent === "string" && info.userAgent.length > 0) {
+    result.userAgent = info.userAgent.slice(0, 512);
+  }
+  const width = info?.viewport?.width;
+  const height = info?.viewport?.height;
+  if (
+    typeof width === "number" &&
+    typeof height === "number" &&
+    Number.isInteger(width) &&
+    Number.isInteger(height) &&
+    width > 0 &&
+    height > 0
+  ) {
+    result.viewport = { width, height };
+  }
+  if (typeof info?.language === "string" && info.language.length > 0) {
+    result.language = info.language.slice(0, 32);
+  }
+  return result;
+}
+
 function showEmptyState(): void {
   baseImage = null;
+  currentDraft = null;
   annotations = [];
   activeAnnotation = null;
   canvasWrapEl.classList.add("hidden");
@@ -100,6 +350,7 @@ function showEmptyState(): void {
   exportPngBtn.disabled = true;
   undoBtn.disabled = true;
   clearMarksBtn.disabled = true;
+  submitBtn.disabled = true;
 }
 
 function updateActionButtons(): void {
@@ -109,6 +360,7 @@ function updateActionButtons(): void {
   exportPngBtn.disabled = !hasImage;
   undoBtn.disabled = !hasImage || !hasMarks;
   clearMarksBtn.disabled = !hasImage || !hasMarks;
+  submitBtn.disabled = !hasImage || isSubmitting;
 }
 
 function getCanvasPoint(event: PointerEvent): Point {
@@ -287,8 +539,11 @@ function renderMetadata(draft: Pick<PendingCapture, "pageUrl" | "deviceInfo" | "
   metaTimestampEl.textContent = draft.capturedAt ? formatTime(draft.capturedAt) : "—";
 }
 
-function triggerExport(mimeType: "image/webp" | "image/png", filename: string, quality?: number): void {
-  if (!baseImage) return;
+function exportCanvasDataUrl(
+  mimeType: "image/webp" | "image/png",
+  quality?: number
+): string | null {
+  if (!baseImage) return null;
 
   const naturalWidth = baseImage.naturalWidth;
   const naturalHeight = baseImage.naturalHeight;
@@ -300,14 +555,18 @@ function triggerExport(mimeType: "image/webp" | "image/png", filename: string, q
   offscreen.width = exportWidth;
   offscreen.height = exportHeight;
   const offCtx = offscreen.getContext("2d");
-  if (!offCtx) return;
+  if (!offCtx) return null;
 
   renderScene(offCtx, exportWidth, exportHeight);
 
-  const dataUrl =
-    quality !== undefined
-      ? offscreen.toDataURL(mimeType, quality)
-      : offscreen.toDataURL(mimeType);
+  return quality !== undefined
+    ? offscreen.toDataURL(mimeType, quality)
+    : offscreen.toDataURL(mimeType);
+}
+
+function triggerExport(mimeType: "image/webp" | "image/png", filename: string, quality?: number): void {
+  const dataUrl = exportCanvasDataUrl(mimeType, quality);
+  if (!dataUrl) return;
 
   const link = document.createElement("a");
   link.href = dataUrl;
@@ -434,8 +693,27 @@ discardBtn.addEventListener("click", () => {
     networkLogs = [];
     renderMetadata({});
     renderLogs();
+    resetSubmissionCard();
     showEmptyState();
   });
+});
+
+toggleKeyBtn.addEventListener("click", () => {
+  const isPassword = apiKeyInputEl.type === "password";
+  apiKeyInputEl.type = isPassword ? "text" : "password";
+  toggleKeyBtn.textContent = isPassword ? "Hide" : "Show";
+});
+
+saveSettingsBtn.addEventListener("click", () => {
+  void handleSaveSettings();
+});
+
+testConnectionBtn.addEventListener("click", () => {
+  void handleTestConnection();
+});
+
+submitBtn.addEventListener("click", () => {
+  void handleSubmitBug();
 });
 
 tabConsoleBtn.addEventListener("click", () => {
@@ -456,6 +734,299 @@ exportPngBtn.addEventListener("click", () => {
   triggerExport("image/png", "bugsnap-report.png");
 });
 
+async function loadSettings(): Promise<void> {
+  try {
+    const result = await chrome.storage.local.get(SETTINGS_STORAGE_KEY);
+    const saved = result[SETTINGS_STORAGE_KEY] as Partial<BugSnapSettings> | undefined;
+    if (saved && typeof saved === "object") {
+      const normalized =
+        typeof saved.apiBaseUrl === "string"
+          ? normalizeApiBaseUrl(saved.apiBaseUrl)
+          : null;
+      apiBaseUrlInputEl.value = normalized ?? DEFAULT_API_BASE_URL;
+      apiKeyInputEl.value = typeof saved.apiKey === "string" ? saved.apiKey : "";
+      if (normalized && apiKeyInputEl.value.trim()) {
+        setSettingsStatus("Settings loaded", "ok");
+      } else {
+        setSettingsStatus("Not configured");
+      }
+      return;
+    }
+    apiBaseUrlInputEl.value = DEFAULT_API_BASE_URL;
+    apiKeyInputEl.value = "";
+    setSettingsStatus("Not configured");
+  } catch {
+    apiBaseUrlInputEl.value = DEFAULT_API_BASE_URL;
+    setSettingsStatus("Unable to read saved settings", "error");
+  }
+}
+
+async function handleSaveSettings(): Promise<void> {
+  const normalizedUrl = normalizeApiBaseUrl(apiBaseUrlInputEl.value);
+  if (!normalizedUrl) {
+    setSettingsStatus(
+      "Invalid URL. Use https:// or http://localhost / http://127.0.0.1.",
+      "error"
+    );
+    return;
+  }
+
+  const apiKey = apiKeyInputEl.value.trim();
+  if (!apiKey) {
+    setSettingsStatus("Project API Key is required.", "error");
+    return;
+  }
+
+  const settings: BugSnapSettings = {
+    apiBaseUrl: normalizedUrl,
+    apiKey,
+  };
+
+  try {
+    await chrome.storage.local.set({ [SETTINGS_STORAGE_KEY]: settings });
+    apiBaseUrlInputEl.value = normalizedUrl;
+    apiKeyInputEl.value = apiKey;
+    setSettingsStatus("Settings saved locally.", "ok");
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Storage write failed.";
+    setSettingsStatus(`Failed to save settings: ${message}`, "error");
+  }
+}
+
+async function handleTestConnection(): Promise<void> {
+  const normalizedUrl = normalizeApiBaseUrl(apiBaseUrlInputEl.value);
+  const apiKey = apiKeyInputEl.value.trim();
+
+  if (!normalizedUrl) {
+    setSettingsStatus(
+      "Invalid URL. Use https:// or http://localhost / http://127.0.0.1.",
+      "error"
+    );
+    return;
+  }
+  if (!apiKey) {
+    setSettingsStatus("Enter a Project API Key before testing.", "error");
+    return;
+  }
+
+  testConnectionBtn.disabled = true;
+  setSettingsStatus("Testing connection...");
+
+  try {
+    const response = await fetch(`${normalizedUrl}/api/bugs?limit=1`, {
+      method: "GET",
+      headers: {
+        "X-BugSnap-Key": apiKey,
+      },
+    });
+
+    if (response.status === 401) {
+      setSettingsStatus("Invalid API key (401)", "error");
+      return;
+    }
+
+    let payload: ListBugsResponse | null = null;
+    try {
+      payload = (await response.json()) as ListBugsResponse;
+    } catch {
+      payload = null;
+    }
+
+    if (!response.ok) {
+      const detail = payload?.error || response.statusText || `HTTP ${response.status}`;
+      setSettingsStatus(`Connection failed: ${detail}`, "error");
+      return;
+    }
+
+    const total = typeof payload?.total === "number" ? payload.total : 0;
+    setSettingsStatus(`Connected (total bugs: ${total})`, "ok");
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Network error";
+    setSettingsStatus(`Connection failed: ${message}`, "error");
+  } finally {
+    testConnectionBtn.disabled = false;
+  }
+}
+
+async function readErrorMessage(response: Response): Promise<string> {
+  try {
+    const data = (await response.json()) as ApiErrorResponse;
+    if (typeof data?.error === "string" && data.error.trim().length > 0) {
+      return data.error.trim();
+    }
+  } catch {
+    // Fall through to status text
+  }
+  return response.statusText || `HTTP ${response.status}`;
+}
+
+async function handleSubmitBug(): Promise<void> {
+  if (isSubmitting) return;
+
+  if (!currentDraft || !baseImage) {
+    setSubmissionBanner("No pending capture draft is loaded.", "error");
+    return;
+  }
+
+  const normalizedUrl = normalizeApiBaseUrl(apiBaseUrlInputEl.value);
+  const apiKey = apiKeyInputEl.value.trim();
+  if (!normalizedUrl || !apiKey) {
+    apiSettingsDetailsEl.open = true;
+    const message = !normalizedUrl
+      ? "Configure a valid API Base URL (https:// or http://localhost / http://127.0.0.1)."
+      : "Configure your Project API Key in API Settings.";
+    setSettingsStatus(message, "error");
+    setSubmissionBanner(message, "error");
+    return;
+  }
+
+  const title = titleInputEl.value.trim();
+  if (!title) {
+    setSubmissionBanner("Please enter a bug title before submitting.", "error");
+    titleInputEl.focus();
+    return;
+  }
+
+  const pageUrl = sanitizeHttpUrlForPayload(currentDraft.pageUrl);
+  if (!pageUrl) {
+    setSubmissionBanner(
+      "Cannot submit: captured page URL must use http:// or https://.",
+      "error"
+    );
+    return;
+  }
+
+  isSubmitting = true;
+  submitBtn.disabled = true;
+  submitBtn.textContent = "Submitting...";
+  clearAiReport();
+  savedBugIdEl.classList.add("hidden");
+  setSubmissionBanner("Encoding screenshot and submitting bug report...");
+
+  try {
+    let screenshotBase64 = exportCanvasDataUrl("image/webp", 0.85);
+    if (!screenshotBase64 || !screenshotBase64.startsWith(WEBP_DATA_URL_PREFIX)) {
+      setSubmissionBanner("Failed to encode screenshot as WebP.", "error");
+      return;
+    }
+
+    if (
+      estimateBase64Bytes(screenshotBase64) > MAX_SUBMIT_IMAGE_BYTES ||
+      screenshotBase64.length > MAX_SCREENSHOT_DATA_URL_LEN
+    ) {
+      screenshotBase64 = exportCanvasDataUrl("image/webp", 0.68);
+      if (
+        !screenshotBase64 ||
+        !screenshotBase64.startsWith(WEBP_DATA_URL_PREFIX) ||
+        estimateBase64Bytes(screenshotBase64) > MAX_SUBMIT_IMAGE_BYTES ||
+        screenshotBase64.length > MAX_SCREENSHOT_DATA_URL_LEN
+      ) {
+        setSubmissionBanner(
+          "Screenshot is too large even after compression (max ~2.8 MB). Crop or redact and retry.",
+          "error"
+        );
+        return;
+      }
+    }
+
+    const payload = {
+      title: title.slice(0, 200),
+      description: descriptionInputEl.value.slice(0, 4000),
+      pageUrl,
+      screenshotBase64,
+      consoleLogs: buildConsoleLogsPayload(),
+      networkLogs: buildNetworkLogsPayload(),
+      deviceInfo: buildDeviceInfoPayload(currentDraft.deviceInfo),
+      source: "extension" as const,
+    };
+
+    const createResponse = await fetch(`${normalizedUrl}/api/bugs`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-BugSnap-Key": apiKey,
+      },
+      body: JSON.stringify(payload),
+    });
+
+    if (!createResponse.ok) {
+      const errorMsg = await readErrorMessage(createResponse);
+      setSubmissionBanner(`Submission failed (${createResponse.status}): ${errorMsg}`, "error");
+      return;
+    }
+
+    const createData = (await createResponse.json()) as CreateBugResponse;
+    const bugId = createData?.bug?.id;
+    if (typeof bugId !== "string" || bugId.length === 0) {
+      setSubmissionBanner("Bug submitted, but response did not include a bug ID.", "warn");
+      return;
+    }
+
+    showSavedBugId(bugId);
+
+    if (!runAiCheckboxEl.checked) {
+      setSubmissionBanner("Bug saved to dashboard.", "ok");
+      return;
+    }
+
+    submitBtn.textContent = "Analyzing with Gemini...";
+    setSubmissionBanner(`Bug saved (ID: ${bugId}). Running Gemini AI analysis...`);
+
+    try {
+      const analyzeResponse = await fetch(
+        `${normalizedUrl}/api/bugs/${encodeURIComponent(bugId)}/analyze`,
+        {
+          method: "POST",
+          headers: {
+            "X-BugSnap-Key": apiKey,
+          },
+        }
+      );
+
+      if (!analyzeResponse.ok) {
+        const errorMsg = await readErrorMessage(analyzeResponse);
+        setSubmissionBanner(
+          `Bug saved (ID: ${bugId}), but AI analysis failed: ${errorMsg}`,
+          "warn"
+        );
+        return;
+      }
+
+      const analyzeData = (await analyzeResponse.json()) as AnalyzeBugResponse;
+      if (!analyzeData?.analysis) {
+        setSubmissionBanner(
+          `Bug saved (ID: ${bugId}), but AI analysis failed: empty analysis response.`,
+          "warn"
+        );
+        return;
+      }
+
+      renderAiReport(analyzeData.analysis);
+      setSubmissionBanner("Bug saved and analyzed with Gemini AI.", "ok");
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : "Network error or timeout";
+      setSubmissionBanner(
+        `Bug saved (ID: ${bugId}), but AI analysis failed: ${reason}`,
+        "warn"
+      );
+    }
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : "Network error";
+    if (lastSavedBugId) {
+      setSubmissionBanner(
+        `Bug saved (ID: ${lastSavedBugId}), but follow-up failed: ${reason}`,
+        "warn"
+      );
+    } else {
+      setSubmissionBanner(`Submission failed: ${reason}`, "error");
+    }
+  } finally {
+    isSubmitting = false;
+    submitBtn.textContent = "Submit to Dashboard";
+    updateActionButtons();
+  }
+}
+
 async function loadPendingCapture(): Promise<void> {
   try {
     const result = await chrome.storage.session.get(PENDING_CAPTURE_KEY);
@@ -471,6 +1042,7 @@ async function loadPendingCapture(): Promise<void> {
       return;
     }
 
+    currentDraft = draft;
     consoleLogs = Array.isArray(draft.consoleLogs) ? draft.consoleLogs : [];
     networkLogs = Array.isArray(draft.networkLogs) ? draft.networkLogs : [];
     renderMetadata(draft);
@@ -495,4 +1067,5 @@ async function loadPendingCapture(): Promise<void> {
 }
 
 updateActionButtons();
+void loadSettings();
 void loadPendingCapture();
